@@ -1,23 +1,27 @@
 #pragma once
-
 #include <Arduino.h>
-
-#include "config/SystemConfig.h"
-
-using DoorStateCallback = void (*)(uint8_t box, bool doorClosed);
+#include "SystemConfig.h"
 
 class LimitSwitchDriver {
- public:
-  void begin(DoorStateCallback callback);
-  void loop();
-  bool isDoorClosed(uint8_t box) const;
+public:
+    LimitSwitchDriver();
+    void init();
+    void update();
+    
+    bool isClosed(uint8_t index) const;
+    bool isOpened(uint8_t index) const;
+    bool hasChanged(uint8_t index); // Trả về true nếu trạng thái vừa thay đổi
 
- private:
-  bool readClosed(uint8_t box) const;
+    // Chỉ có tác dụng khi DOOR_SENSORS_ENABLED = false
+    void assumeOpened(uint8_t index);
+    void assumeClosed(uint8_t index);
 
-  DoorStateCallback callback_ = nullptr;
-  bool stableState_[SystemConfig::TOTAL_BOXES] = {};
-  bool rawState_[SystemConfig::TOTAL_BOXES] = {};
-  uint32_t changedAt_[SystemConfig::TOTAL_BOXES] = {};
+private:
+    bool _isClosed[TOTAL_BOXES];
+    bool _lastReading[TOTAL_BOXES];
+    bool _stateChanged[TOTAL_BOXES];
+    uint32_t _lastDebounceTime[TOTAL_BOXES];
+    uint32_t _assumedOpenAt[TOTAL_BOXES];
+
+    void setAssumedState(uint8_t index, bool closed);
 };
-

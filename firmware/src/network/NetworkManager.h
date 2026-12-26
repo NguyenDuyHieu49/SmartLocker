@@ -1,31 +1,43 @@
 #pragma once
-
 #include <Arduino.h>
-
-#include "storage/StorageManager.h"
+#include <WiFi.h>
+#include <DNSServer.h>
+#include <ESPmDNS.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include "../storage/StorageManager.h"
 
 class NetworkManager {
- public:
-  explicit NetworkManager(StorageManager& storage);
+public:
+    NetworkManager();
+    ~NetworkManager();
+    void init(StorageManager* storageMgr = nullptr);
+    void update();
+    
+    bool isConnected() const;
+    bool isApMode() const;
+    String getIP() const;
+    int8_t getRSSI() const;
+    String getSSID() const;
+    String getDeviceId() const;
 
-  void begin();
-  void loop();
-  void reconnectWith(const String& ssid, const String& password);
-  bool isConnected() const;
-  bool isFallbackApActive() const;
-  String currentSsid() const;
-  String ipAddress() const;
-  int32_t rssi() const;
+    void connectWiFi(const String& ssid, const String& pass);
+    bool connectSaved(const String& ssid);
+    void tryAutoConnectSaved();
+    void startApMode();
 
- private:
-  void connectStation();
-  void startFallbackAp();
+private:
+    StorageManager* _storageMgr;
+    DNSServer _dnsServer;
+    bool _dnsRunning;
+    volatile bool _isConnected;
+    volatile bool _isApMode;
+    String _ssid;
+    String _deviceId;
+    uint32_t _connectStartTime;
+    volatile bool _isConnecting;
+    TaskHandle_t _wifiTaskHandle;
 
-  StorageManager& storage_;
-  String ssid_;
-  String password_;
-  uint32_t connectStartedAt_ = 0;
-  uint32_t lastRetryAt_ = 0;
-  bool fallbackApActive_ = false;
+    static void wifiTaskTrampoline(void* param);
+    void wifiTaskLoop();
 };
-

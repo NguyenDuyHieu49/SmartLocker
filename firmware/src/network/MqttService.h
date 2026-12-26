@@ -1,65 +1,65 @@
 #pragma once
-
 #include <Arduino.h>
-#include <MQTT.h>
 #include <WiFi.h>
-#include <WiFiClientSecure.h>
+#include <PubSubClient.h>
 
-#include "config/SystemConfig.h"
-#include "devices/KeypadService.h"
-#include "devices/LimitSwitchDriver.h"
-#include "devices/PcaServoDriver.h"
-#include "devices/RtcDriver.h"
-#include "display/DisplayService.h"
-#include "network/NetworkManager.h"
-#include "storage/StorageManager.h"
+class DeviceManager;
+class SceneManager;
+class NetworkManager;
+class StorageManager;
 
 class MqttService {
- public:
-  MqttService(NetworkManager& network, StorageManager& storage,
-              PcaServoDriver& servo, LimitSwitchDriver& switches,
-              DisplayService& display, KeypadService& keypad, RtcDriver& rtc);
+public:
+    MqttService();
+    void init(DeviceManager* deviceManager, SceneManager* sceneManager, NetworkManager* networkManager, StorageManager* storageManager = nullptr);
+    void update();
+    bool isConnected();
+    void updateConfig(const char* broker, int port, const char* user, const char* pass, const char* deviceId);
 
-  void begin();
-  void loop();
-  bool isConnected();
+    const String& getBroker() const { return _broker; }
+    int getPort() const { return _port; }
+    const String& getUser() const { return _user; }
+    const String& getPass() const { return _pass; }
+    const String& getDeviceId() const { return _deviceId; }
 
-  void publishDoorEvent(uint8_t box, bool doorClosed);
-  void publishBoxesStatus();
-  void publishKeypadEvent(const String& action, const String& value,
-                          const String& extra);
+    // Phát sự kiện lên Server
+    void publishDoorEvent(uint8_t boxIndex, bool isClosed);
+    void publishKeypadAction(const char* action, const char* value, const char* extra = nullptr);
+    void publishDepositPhone(const char* phone, const char* size, int days);
+    void publishConfirmFinish(const char* action, uint8_t boxIndex);
+    void publishUnlockResult(uint8_t boxIndex, const char* requestId, bool success, const char* error = nullptr);
+    void publishBoxesStatus();
+    void publishHeartbeat();
 
- private:
-  void connect();
-  void onMessage(String& topic, String& payload);
-  void handleUnlock(const String& payload);
-  void handleReboot(const String& payload);
-  void handleUi(const String& payload);
-  void publishHeartbeat();
-  void publishUnlockResult(uint8_t box, const String& requestId, bool success,
-                           const char* error);
-  void publishConfirmFinish(const String& action, uint8_t box);
-  void rememberRequest(const String& requestId);
-  bool wasRequestProcessed(const String& requestId) const;
-  String topic(const char* suffix) const;
-  uint32_t timestamp();
+    void onMessage(char* topic, byte* payload, unsigned int length);
 
-  NetworkManager& network_;
-  StorageManager& storage_;
-  PcaServoDriver& servo_;
-  LimitSwitchDriver& switches_;
-  DisplayService& display_;
-  KeypadService& keypad_;
-  RtcDriver& rtc_;
-  WiFiClient wifiClient_;
-  WiFiClientSecure secureClient_;
-  MQTTClient client_;
-  uint32_t lastConnectAttemptAt_ = 0;
-  uint32_t lastHeartbeatAt_ = 0;
-  uint32_t lastStatusAt_ = 0;
-  bool rebootPending_ = false;
-  uint32_t rebootAt_ = 0;
-  String processedRequests_[SystemConfig::PROCESSED_REQUEST_CACHE_SIZE];
-  size_t requestCursor_ = 0;
+private:
+    DeviceManager* _deviceManager;
+    SceneManager* _sceneManager;
+    NetworkManager* _networkManager;
+    StorageManager* _storageManager;
+
+    WiFiClient _wifiClient;
+    PubSubClient _mqttClient;
+
+    String _broker;
+    int _port;
+    String _user;
+    String _pass;
+    String _deviceId;
+
+    unsigned long _lastConnectAttempt;
+    unsigned long _lastHeartbeat;
+    unsigned long _lastStatusReport;
+    unsigned long _lastSwitchScan;
+
+    bool _lastDoorStates[5];
+    bool _doorStatesInitialized;
+
+    void connect();
+    void handleUiCommand(const char* jsonStr);
+    void handleUnlockCommand(const char* jsonStr);
+    void handleRebootCommand(const char* jsonStr);
+    void handleConfigCommand(const char* jsonStr);
+    String getTopic(const char* suffix) const;
 };
-

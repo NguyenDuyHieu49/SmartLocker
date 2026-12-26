@@ -1,22 +1,24 @@
 #pragma once
-
 #include <Arduino.h>
 
 class BuzzerDriver {
- public:
-  void begin();
-  void loop();
-  void beep(uint16_t durationMs = 80);
-  void startAlarm();
-  void stopAlarm();
-  bool isAlarming() const;
+public:
+    BuzzerDriver();
+    void init();
+    void update();
+    
+    void beep(uint16_t durationMs = 80);
+    void startAlarm(); // Hú còi ngắt quãng khi quên đóng cửa quá lâu
+    void stop();
+    bool isAlarming() const;
+    void alertDisplayError();
+    void playSuccessMelody();
 
- private:
-  void write(bool enabled);
-
-  bool alarming_ = false;
-  bool beeping_ = false;
-  bool outputOn_ = false;
-  uint32_t beepUntil_ = 0;
-  uint32_t lastAlarmToggleAt_ = 0;
+private:
+    bool _isInitialized;
+    bool _isAlarming;
+    bool _isBeeping;
+    uint32_t _beepEndTime;
+    uint32_t _lastAlarmToggle;
+    bool _alarmPinState;
 };

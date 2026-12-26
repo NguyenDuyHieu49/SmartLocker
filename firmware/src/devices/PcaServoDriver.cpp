@@ -1,64 +1,58 @@
 #include "PcaServoDriver.h"
-
+#include "SystemConfig.h"
 #include <Wire.h>
 
-PcaServoDriver::PcaServoDriver(StorageManager& storage)
-    : storage_(storage), pwm_(SystemConfig::PCA9685_ADDRESS) {}
+// Độ rộng xung chuẩn theo micro-giây (us) cho RC Servo 180 độ (MG996R, SG90...)
+constexpr uint16_t USMIN = 500;  // 0 độ (500us)
+constexpr uint16_t USMAX = 2500; // 180 độ (2500us - dải 2000us khớp đúng 180 độ)
 
-bool PcaServoDriver::begin() {
-  if (!pwm_.begin()) return false;
-  pwm_.setPWMFreq(SystemConfig::SERVO_FREQUENCY_HZ);
-  delay(10);
+PcaServoDriver::PcaServoDriver() 
+    : _pca(PCA9685_I2C_ADDR), _isReady(false) {}
 
-  ready_ = true;
-  for (uint8_t box = 0; box < SystemConfig::TOTAL_BOXES; ++box) {
-    lockNow(box);
-  }
-  return true;
+bool PcaServoDriver::init(bool verbose) {
+    if (verbose) Serial.print(F("[PCA9685] Đang khởi tạo Servo Driver (I2C 0x40)... "));
+    
+    if (!_pca.begin()) {
+        Serial.println(F("[PCA9685] THẤT BẠI! Không tìm thấy PCA9685. Kiểm tra nguồn 5V và I2C."));
+        _isReady = false;
+        return false;
+    }
+
+    _isReady = true;
+    _pca.setPWMFreq(PCA9685_SERVO_FREQ);
+    if (verbose) Serial.printf("THÀNH CÔNG! Tần số xung: %.0f Hz\n", PCA9685_SERVO_FREQ);
+
+    // Đưa cả 5 servo về vị trí KHÓA ban đầu
+    if (verbose) Serial.println(F("[PCA9685] Đặt 5 chốt servo về trạng thái KHÓA (0 độ)..."));
+    for (uint8_t i = 0; i < TOTAL_BOXES; i++) {
+        lock(i, verbose);
+        delay(20);
+    }
+    return true;
 }
 
-uint16_t PcaServoDriver::angleToPulse(uint16_t angle) const {
-  angle = constrain(angle, 0, 180);
-  const uint32_t pulseUs = map(angle, 0, 180,
-                               SystemConfig::SERVO_MIN_PULSE_US,
-                               SystemConfig::SERVO_MAX_PULSE_US);
-  return static_cast<uint16_t>((pulseUs * 4096UL) / 20000UL);
+uint16_t PcaServoDriver::angleToPulse(int angle) {
+    angle = constrain(angle, 0, 180);
+    return map(angle, 0, 180, USMIN, USMAX);
 }
 
-bool PcaServoDriver::writeAngle(uint8_t box, uint16_t angle) {
-  if (!ready_ || box >= SystemConfig::TOTAL_BOXES) return false;
-  return pwm_.setPWM(box, 0, angleToPulse(angle)) == 0;
+void PcaServoDriver::setAngle(uint8_t channel, int angle, bool verbose) {
+    if (!_isReady || channel >= 16) return;
+    uint16_t us = angleToPulse(angle);
+    _pca.writeMicroseconds(channel, us);
+    if (verbose) {
+        Serial.printf("[PCA9685] Kênh %d -> Xoay góc %d độ (%u us)\n", channel, angle, us);
+    }
 }
 
-bool PcaServoDriver::requestUnlock(uint8_t box) {
-  if (!ready_ || box >= SystemConfig::TOTAL_BOXES || isBusy()) return false;
-  if (!writeAngle(box, storage_.getUnlockAngle(box))) return false;
-
-  activeBox_ = static_cast<int8_t>(box);
-  returnToLockAt_ = millis() + SystemConfig::SERVO_UNLOCK_HOLD_MS;
-  return true;
+void PcaServoDriver::lock(uint8_t channel, bool verbose) {
+    setAngle(channel, SERVO_LOCKED_ANGLE, verbose);
 }
 
-bool PcaServoDriver::lockNow(uint8_t box) {
-  if (!writeAngle(box, storage_.getLockAngle(box))) return false;
-  if (activeBox_ == static_cast<int8_t>(box)) {
-    activeBox_ = -1;
-    returnToLockAt_ = 0;
-  }
-  return true;
+void PcaServoDriver::unlock(uint8_t channel) {
+    setAngle(channel, SERVO_UNLOCKED_ANGLE);
 }
 
-bool PcaServoDriver::calibrate(uint8_t box, uint16_t lockAngle,
-                               uint16_t unlockAngle) {
-  if (!storage_.setServoCalibration(box, lockAngle, unlockAngle)) return false;
-  return lockNow(box);
+bool PcaServoDriver::isReady() const {
+    return _isReady;
 }
-
-void PcaServoDriver::loop() {
-  if (activeBox_ < 0) return;
-  if (static_cast<int32_t>(millis() - returnToLockAt_) < 0) return;
-  lockNow(static_cast<uint8_t>(activeBox_));
-}
-
-bool PcaServoDriver::isBusy() const { return activeBox_ >= 0; }
-
